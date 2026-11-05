@@ -1,0 +1,23 @@
+Gold Apple Crafter 2.12.0 - source (Minecraft 1.21.11, Fabric)
+Read HOW_IT_WORKS.md for what everything does and how.
+
+Layout
+  src/main/java/com/jinxed/goldcrafter/   Java source
+    GoldCrafter.java    crafting, restock, /orders buying, /ah + /sell selling (main state machine)
+    Product.java        any-item recipes from the recipe book
+    Planner.java        price checks and margin report (F4 / dashboard)
+    Settings.java       config/goldcrafter.json, margin maths
+    Service.java        stats, earnings windows/estimates, net worth, /bal, auto-rejoin/resume, dashboard actions
+    RemoteServer.java   web dashboard server, game-screen capture, remote clicks (left/right/shift)
+    HudPanel.java       right-side HUD (collects the numbers)
+    HudLayout.java      HUD layout/drawing (no Minecraft types)
+    PriceHistory.java   price/margin readings for the dashboard charts
+    GoldConfigScreen.java / PlannerScreen.java   F10 settings / F4 planner
+  src/main/resources/   fabric.mod.json, lang file, dashboard (assets/goldcrafter/web/index.html)
+
+Build (same method as the Auction Helper Basic build.py), using the cache in ..\.build-cache
+(client-named.jar, api-named.jar, fabric-loader.jar, libs\*.jar, yarn.tiny, remapper.jar):
+  1. javac --release 21 -encoding UTF-8 -cp "<those jars>" -d build\classes   (all .java files under src\main\java)
+  2. zip build\classes + src\main\resources + LICENSE into build\named.jar
+  3. java -jar remapper.jar build\named.jar build\libs\gold-apple-crafter-2.11.0-mc1.21.11.jar yarn.tiny named intermediary <same jars>
+  The jar from step 3 (build\libs) is the one that goes in the mods folder - never build\named.jar.

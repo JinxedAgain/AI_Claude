@@ -1,0 +1,7 @@
+{
+ "schemaVersion":1,"id":"goldcrafter","version":"2.12.0+mc1.21.11",
+ "name":"Gold Apple Crafter","description":"Crafts golden apples (or any crafting-table item) a stack at a time, restocks from /orders, places competitive buy orders, sells on whichever of /ah and /sell pays more, with a HUD and a remote web dashboard.",
+ "environment":"client","entrypoints":{"client":["com.jinxed.goldcrafter.GoldCrafter"]},
+ "license":"MIT",
+ "depends":{"fabricloader":">=0.17.3","minecraft":"1.21.11","java":">=21","fabric-api":">=0.141.0"}
+}
