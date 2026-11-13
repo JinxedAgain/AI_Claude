@@ -110,8 +110,9 @@ twoBarLo  = input.float(0.236, 'Two-bar zone start', minval = 0.1, maxval = 0.5,
 twoBarHi  = input.float(0.382, 'Two-bar zone end', minval = 0.2, maxval = 0.6, step = 0.018, group = gE)
 rtEntry   = input.bool(true, 'Fire entries in real time (on touch)', group = gE, tooltip = 'ON: the Buy/Sell alert fires the INSTANT price trades into the golden pocket, the same way TP and SL already fire on touch — you are not waiting for the 5-minute candle to finish. This is how the pullback is actually traded: a resting limit order at the zone. OFF: the entry waits for the bar to close, the original behaviour.\n\nTwo things to know. The TradingView alert must be set to "Once Per Bar", not "Once Per Bar Close", or it will still wait for the candle. And this applies to the Golden Pocket and two-bar zones only — see the Entry model tooltip.')
 validBars = input.int(15, 'Setup valid for N bars', minval = 3, maxval = 60, group = gE, tooltip = 'How long after the trend-setting candle the entry zone stays live. After this the setup is discarded and the script waits for a fresh break.')
-useConflu = input.bool(false, 'Require a stacked key level', group = gE, tooltip = 'His highest-probability condition: the fib zone lining up with a marked level. ON means the entry must also be within the distance below of PM H/L, previous day H/L, Asia H/L, VWAP, POC or the ORB midline. This is a strict filter — expect noticeably fewer trades.')
+useConflu = input.bool(false, 'Require a stacked key level', group = gE, tooltip = 'His highest-probability condition: the fib zone lining up with marked levels. "A pocket plus a stacked key level equals money bags."\n\nON means the entry must also be within the distance below of at least Minimum stacked levels of: PM high/low, previous day high/low, Asia high/low, VWAP, POC, the ORB midline, the ORB high/low, or a round number. This is a strict filter — expect noticeably fewer trades.')
 confluPts = input.float(10.0, 'Stacked level distance (points)', minval = 0.25, step = 0.25, group = gE)
+minStack  = input.int(1, 'Minimum stacked levels', minval = 1, maxval = 6, group = gE, tooltip = 'How many marked levels must be inside the distance above for the setup to count as stacked. His words: "One level is good. Several in one zone is money." 1 reproduces the old behaviour, where any single level counted. 2 or 3 is the A+ read he describes as money bags — and far rarer.\n\nThe count is always shown on the dashboard, whether or not Require a stacked key level is on.')
 
 // ── Trend-setting candle quality ──
 gQ = 'Trend-Setting Candle'
@@ -120,6 +121,22 @@ needVolUp  = input.bool(true, 'Require rising volume', group = gQ, tooltip = 'Vo
 volLen     = input.int(20, 'Volume average length', minval = 5, group = gQ)
 useAnomaly = input.bool(true, 'Reject anomalies', group = gQ, tooltip = 'His "anomaly": a large candle on BELOW-average volume. Size and participation disagree, so the move is a trap.')
 anomalyMlt = input.float(1.5, 'Anomaly size (x ATR)', minval = 0.5, step = 0.25, group = gQ)
+useAnomaly2 = input.bool(true, 'Stand down on a lying candle', group = gQ, tooltip = 'His OTHER anomaly, the one he calls out on the charts: "a low body candle with high volume — that says someone is lying." Heavy participation that produced almost no net movement means the move was absorbed, and it is the shape he points at just before a lower high.\n\nIt cannot be a trend-setting candle anyway, because the body test already rejects it. What this does is DISCARD a setup that is already armed when one of these prints — the break you were going to trade just got absorbed, so the script stands down and waits for a fresh one.')
+anomBodyPct = input.int(30, 'Lying candle max body % of range', minval = 5, maxval = 60, group = gQ)
+anomVolMlt  = input.float(1.5, 'Lying candle volume (x average)', minval = 1.0, step = 0.25, group = gQ)
+
+// ── Context filters ──
+// Every one of these is a rule he states out loud, and every one of them REMOVES trades.
+// They all default OFF so the engine behaves exactly as it did before you touch them —
+// turn them on one at a time and judge each against your own results.
+gF = 'Context Filters'
+useVwapBias = input.bool(false, 'Only trade on the right side of VWAP', group = gF, tooltip = '"Above VWAP, bullish lean. Below VWAP, bearish lean." ON means a long setup only arms with the break closing above VWAP, and a short only below it.')
+useHtfBias  = input.bool(false, 'Require higher-timeframe alignment', group = gF, tooltip = 'His "higher time frame is up plus a 5-minute long setup equals alignment". ON means a long only arms when the higher timeframe below is above its own EMA, and a short only when it is below.\n\nThe higher-timeframe value updates while its candle is still forming, so this filter can change its mind mid-hour. That is what reading live context means, but it does mean the historical signals on the chart were judged against a finished hourly candle that was still open at the time.')
+htfTF       = input.string('60', 'Higher timeframe (minutes)', options = ['15', '30', '60', '240'], group = gF, tooltip = 'He uses the 1-hour and the 4-hour for context and never for entries.')
+htfLen      = input.int(20, 'Higher-timeframe EMA length', minval = 5, maxval = 200, group = gF)
+minTouches  = input.int(0, 'Rejections required before the break (0 = off)', minval = 0, maxval = 10, group = gF, tooltip = '"If you want a higher time frame level to flip, look for three plus wicks rejecting it, then a strong break." And: "Same level held three times — that is not a coincidence, that is structure."\n\nCounts the candles this session that reached through the opening-range level and then closed back inside it. Set 3 to demand the level was defended that many times before you trust the break of it.')
+minOrbPts   = input.float(0.0, 'Minimum opening range width (points, 0 = off)', minval = 0, step = 1, group = gF, tooltip = 'A very narrow opening range is a chop day, and "sideways is no edge — when it is ranging, you do less." Rejects the whole day when the first 15 minutes produced less than this.')
+twoBarDnOnly = input.bool(false, 'Two-bar setup on shorts only', group = gF, tooltip = 'His own full-disclosure caveat on the two-bar: "I cannot tell you how much more they work to the downside, but they do work better to the downside." He gives no number for it, so this is off by default — it is his observation, not a measured edge.')
 
 // ── Risk and targets ──
 gR = 'Risk & Targets'
@@ -137,6 +154,18 @@ maxStopPts = input.float(40.0, 'Max stop distance (points, 0 = off)', minval = 0
 gD = 'Daily Limits'
 maxTrades  = input.int(2, 'Max trades per day', minval = 1, maxval = 10, group = gD, tooltip = '"You are a day trader, not a trade-every-day trader. One good trade a day, two max."')
 maxLosses  = input.int(2, 'Max losses per day', minval = 1, maxval = 10, group = gD, tooltip = 'His circuit breaker: "Two full-size losses and I am done. I do not care if the next setup is the best one of the year."')
+
+// ── Position sizing — the KMFA protocol ──
+// "The stop decides your size, not the other way around." He gives the arithmetic
+// outright: a 30-point stop on one micro is $60 of risk, and the same stop on a mini is
+// $600 — "that right there says you have not earned the right to trade minis."
+// Nothing here gates a signal. It turns the stop the setup actually has into the two
+// numbers you need before you click: dollars per contract, and how many you may take.
+gK = 'Position Sizing (KMFA)'
+instrSel   = input.string('MNQ  micro NASDAQ  $2/pt', 'Instrument', options = ['MNQ  micro NASDAQ  $2/pt', 'MES  micro S&P  $5/pt', 'NQ  mini NASDAQ  $20/pt', 'ES  mini S&P  $50/pt', 'Custom'], group = gK, tooltip = 'Sets the dollar value of one point. "Minis you make or lose $20 a point, micros $2 a point. Same chart, much less risk."')
+ptValCustom = input.float(2.0, 'Custom $ per point', minval = 0.01, step = 0.25, group = gK, tooltip = 'Only read when Instrument is set to Custom.')
+acctDD     = input.float(3000.0, 'Account drawdown ($)', minval = 0, step = 100, group = gK, tooltip = 'The maximum loss limit on the account you are trading — the number that closes it. The daily cap below is a percentage of this.')
+dayCapPct  = input.float(10.0, 'KMFA daily cap (% of drawdown)', minval = 1, maxval = 100, step = 1, group = gK, tooltip = 'The Keep My Funded Alive protocol, in his own numbers: "If you have a $3,000 draw down, your daily cap is $300. If you have a $2,000 draw down, your daily cap is $200. 10% of your draw down every day with no exceptions."')
 
 // ── Alerts ──
 gA = 'Alerts'
@@ -174,6 +203,9 @@ showVWAP  = input.bool(true, 'VWAP', group = gL)
 showPOC   = input.bool(true, 'Point of control', group = gL)
 pocTicks  = input.int(4, 'POC bucket size (ticks)', minval = 1, maxval = 100, group = gL)
 showMid   = input.bool(true, 'ORB midline', group = gL, tooltip = 'The 50% of the opening range. He calls it "the hidden gem" and says to respect it.')
+showRound = input.bool(true, 'Round-number levels', group = gL, tooltip = '"Whole levels pull price towards them. People trade around big round numbers, so whenever you see a key level at 29,000 or 30,000 there is a very high probability we will see some sort of reaction around that specific level."\n\nDrawn around the live price and counted towards the stacked-level total like any other level.')
+roundStep = input.float(50.0, 'Round-number step (points)', minval = 1, step = 5, group = gL, tooltip = 'The spacing he names on NQ is 50 points — 700, 750, 800 — with the thousands carrying the most weight. Use 25 on ES, 1 on a stock.')
+roundCount = input.int(1, 'Round levels each side of price', minval = 1, maxval = 5, group = gL)
 lvlWidth   = input.int(1, 'Level line width', minval = 1, maxval = 4, group = gL, tooltip = 'Thickness of every reference level: PM high/low, previous day high/low, Asia high/low, POC and the ORB midline. 1 is the thinnest a line can be drawn.')
 lvlStyle   = input.string('Solid', 'Level line style', options = ['Solid', 'Dashed', 'Dotted'], group = gL, tooltip = 'Width 1 is as thin as Pine will draw. If a solid hairline is still too heavy across the whole chart, Dotted reads lighter again without losing the level.')
 extendDays = input.int(1, 'Extend levels back (sessions)', minval = 0, maxval = 10, group = gL, tooltip = 'How far LEFT every level line reaches. 1 = the line starts at yesterday\'s session open and runs to the live candle, so you can see whether yesterday respected it. 0 = start at today\'s open. The label always sits at the right-hand end, beside the forming candle.')
@@ -228,6 +260,14 @@ buf  = bufTicks * tick
 
 atr    = ta.atr(14)
 volAvg = ta.sma(volume, volLen)
+
+// HIGHER-TIMEFRAME CONTEXT — "for bias and never for entries".
+// Requested with lookahead off, so no future data reaches a historical bar. The CURRENT
+// higher-timeframe candle is still forming though, so htfBull can flip inside the hour.
+htfClose = request.security(syminfo.tickerid, htfTF, close, lookahead = barmerge.lookahead_off)
+htfEma   = request.security(syminfo.tickerid, htfTF, ta.ema(close, htfLen), lookahead = barmerge.lookahead_off)
+htfBull  = not na(htfEma) and not na(htfClose) and htfClose > htfEma
+htfBear  = not na(htfEma) and not na(htfClose) and htfClose < htfEma
 
 // ═════════════════════════════════════════════════════════════════════════════
 // LEVELS — marked before the open, exactly the set he lists
@@ -308,6 +348,27 @@ else if inRTH and not orbLocked and not na(orbH)
     orbLocked := true      // range is set; hunting begins
 
 orbMid = na(orbH) or na(orbL) ? na : (orbH + orbL) / 2.0
+orbRng = na(orbH) or na(orbL) ? na : orbH - orbL
+
+// ROUND NUMBERS. A round level never has to be stored: the nearest multiple of the step
+// to any price is just that price rounded to it, so this answers "is price on a whole
+// number" in one line, for any price, with nothing kept between bars.
+nearestRound(float px) => math.round(px / roundStep) * roundStep
+
+// HOW MANY TIMES THE LEVEL WAS DEFENDED BEFORE IT BROKE.
+// "Same level held three times — that is not a coincidence, that is structure." A
+// rejection is a candle that reached THROUGH the level and then closed back inside the
+// range. The candle that finally breaks closes beyond it, so a break never counts itself.
+var int orbHiTouch = 0
+var int orbLoTouch = 0
+if newSession
+    orbHiTouch := 0
+    orbLoTouch := 0
+if barstate.isconfirmed and orbLocked and not na(orbH)
+    if high >= orbH and close <= orbH
+        orbHiTouch += 1
+    if low <= orbL and close >= orbL
+        orbLoTouch += 1
 
 // ═════════════════════════════════════════════════════════════════════════════
 // LEFT ANCHOR FOR EVERY LEVEL LINE
@@ -360,6 +421,12 @@ candleRng = high - low
 bodyOK    = candleRng > 0 and (math.abs(close - open) / candleRng) >= minBodyPct / 100.0
 volOK     = not needVolUp or (volume > volAvg and volume > volume[1])
 isAnomaly = useAnomaly and candleRng > atr * anomalyMlt and volume < volAvg
+// THE LYING CANDLE: heavy volume that produced almost no net movement. It can never be a
+// trend-setting candle, because bodyOK rejects it on the body test long before this — so
+// this is not another entry filter. It is read further down, where it discards a setup
+// that is ALREADY armed: the break you were about to trade just got absorbed.
+lyingCandle = useAnomaly2 and candleRng > 0 and
+     (math.abs(close - open) / candleRng) <= anomBodyPct / 100.0 and volume > volAvg * anomVolMlt
 qualityOK = bodyOK and volOK and not isAnomaly
 
 // ONE setup per excursion beyond the range.
@@ -374,8 +441,20 @@ backInside = not na(orbH) and close <= orbH and close >= orbL
 if backInside or newSession
     armedRun := false
 
-brokeUp = orbLocked and inRTH and close > orbH and qualityOK and not armedRun and setDir == 0
-brokeDn = orbLocked and inRTH and close < orbL and qualityOK and not armedRun and setDir == 0
+// CONTEXT FILTERS. Each is a rule he states out loud and each one removes trades, so all
+// of them read `not <input> or ...` and pass straight through while their input is off.
+vwapBullOK = not useVwapBias or (not na(vwapVal) and close > vwapVal)
+vwapBearOK = not useVwapBias or (not na(vwapVal) and close < vwapVal)
+htfBullOK  = not useHtfBias  or htfBull
+htfBearOK  = not useHtfBias  or htfBear
+touchHiOK  = minTouches == 0 or orbHiTouch >= minTouches
+touchLoOK  = minTouches == 0 or orbLoTouch >= minTouches
+rangeOK    = minOrbPts == 0 or (not na(orbRng) and orbRng >= minOrbPts)
+
+brokeUp = orbLocked and inRTH and close > orbH and qualityOK and not armedRun and setDir == 0 and
+     vwapBullOK and htfBullOK and touchHiOK and rangeOK
+brokeDn = orbLocked and inRTH and close < orbL and qualityOK and not armedRun and setDir == 0 and
+     vwapBearOK and htfBearOK and touchLoOK and rangeOK
 
 // Arm a fresh setup on a valid break.
 if barstate.isconfirmed and (brokeUp or brokeDn)
@@ -396,7 +475,7 @@ if barstate.isconfirmed and (brokeUp or brokeDn)
 // TWO-BAR SETUP: the move extended with a second aggressive candle in the same
 // direction on rising volume. He uses this when price never comes back to 0.5, so
 // the zone is re-measured across BOTH candles and made shallower.
-if useTwoBar and barstate.isconfirmed and setDir != 0 and bar_index == setBar + 1 and qualityOK
+if useTwoBar and barstate.isconfirmed and setDir != 0 and bar_index == setBar + 1 and qualityOK and (not twoBarDnOnly or setDir == -1)
     bool extendUp = setDir ==  1 and close > close[1] and high > tcHi
     bool extendDn = setDir == -1 and close < close[1] and low  < tcLo
     if extendUp or extendDn
@@ -416,7 +495,10 @@ if useTwoBar and barstate.isconfirmed and setDir != 0 and bar_index == setBar + 
 if barstate.isconfirmed and setDir != 0
     bool expired   = bar_index - setBar > validBars
     bool invalid   = setDir == 1 ? close < orbL : close > orbH
-    if expired or invalid or not inRTH
+    // Absorbed, not broken. Not applied on the trend-setting candle itself, which has
+    // already passed the body test and cannot be one of these.
+    bool absorbed  = lyingCandle and bar_index > setBar
+    if expired or invalid or absorbed or not inRTH
         setDir := 0
         zoneHi := na
         zoneLo := na
@@ -427,9 +509,17 @@ if barstate.isconfirmed and setDir != 0
 // fib zone. Optional filter; always shown on the dashboard.
 // ═════════════════════════════════════════════════════════════════════════════
 nearLvl(float px, float lvl) => na(lvl) ? false : math.abs(px - lvl) <= confluPts
-stacked = nearLvl(close, pmH) or nearLvl(close, pmL) or nearLvl(close, prevDH) or
-     nearLvl(close, prevDL) or nearLvl(close, asiaH) or nearLvl(close, asiaL) or
-     nearLvl(close, vwapVal) or nearLvl(close, poc) or nearLvl(close, orbMid)
+// COUNTED, not just answered yes or no. "One level is good. Several in one zone is
+// money." The old version stopped at the first level it found, so a pocket sitting on one
+// stray level read exactly the same as the stack he calls money bags. The opening-range
+// high and low and the round numbers are in the tally now too — the range level is the
+// one the whole setup is built on, so leaving it out understated every count.
+hitLvl(float px, float lvl) => nearLvl(px, lvl) ? 1 : 0
+stackN = hitLvl(close, pmH) + hitLvl(close, pmL) + hitLvl(close, prevDH) + hitLvl(close, prevDL) +
+     hitLvl(close, asiaH) + hitLvl(close, asiaL) + hitLvl(close, vwapVal) + hitLvl(close, poc) +
+     hitLvl(close, orbMid) + hitLvl(close, orbH) + hitLvl(close, orbL) +
+     (showRound ? hitLvl(close, nearestRound(close)) : 0)
+stacked = stackN >= minStack
 
 // ═════════════════════════════════════════════════════════════════════════════
 // FAST / SLOW EMA PAIR   [GD layer]
@@ -616,6 +706,20 @@ candRsk = setDir == 1 ? refPx - candSL : candSL - refPx
 // open and stop out on the same tick. Rare, but it needs a setup barely a tick deep and
 // it costs a full round trip when it happens.
 riskOK  = candRsk > buf and (maxStopPts == 0 or candRsk <= maxStopPts)
+
+// ── POSITION SIZING: the stop decides the size ──
+// "Size to your stop. The stop decides your size, not the other way around." His own
+// worked example is a 30-point stop: $60 on one micro, $600 on one mini, against a $300
+// daily cap — which is how he concludes you have not earned the right to trade minis.
+// maxContracts divides the daily cap by the number of full stop-outs the circuit breaker
+// actually allows, so hitting Max losses per day lands ON the cap rather than past it.
+// Nothing here gates a signal. It is arithmetic you would otherwise do in your head
+// while a setup is arming, which is the worst moment to be doing arithmetic.
+ptVal = instrSel == 'MNQ  micro NASDAQ  $2/pt' ? 2.0 : instrSel == 'MES  micro S&P  $5/pt' ? 5.0 :
+     instrSel == 'NQ  mini NASDAQ  $20/pt' ? 20.0 : instrSel == 'ES  mini S&P  $50/pt' ? 50.0 : ptValCustom
+dayCap   = acctDD * dayCapPct / 100.0
+riskPerC = na(candRsk) or candRsk <= 0 ? na : candRsk * ptVal
+int maxContracts = na(riskPerC) or riskPerC <= 0 ? 0 : int(math.floor(dayCap / (riskPerC * maxLosses)))
 confOK  = not useConflu or stacked
 
 // The ARMING of a setup still requires a confirmed close beyond the range — that part
@@ -1275,6 +1379,12 @@ if barstate.islast
         drawLvl(poc, 'POC', color.red)
     if showMid
         drawLvl(orbMid, 'ORB Mid', color.gray)
+    // Round numbers, drawn around the live price rather than stored, so they follow price
+    // across the day instead of being fixed at the open.
+    if showRound and not na(close)
+        float rBase = nearestRound(close)
+        for i = -roundCount to roundCount
+            drawLvl(rBase + i * roundStep, 'Round', #8a8a8a)
     // VWAP is a moving line so it stays plotted; it only needs the label.
     if showVWAP and showLbls and not na(vwapVal)
         array.push(lvlT, label.new(bar_index, vwapVal, 'VWAP  ' + str.tostring(vwapVal, format.mintick), color = color.new(color.blue, 100), textcolor = color.blue, style = label.style_label_left, size = size.small))
@@ -1295,7 +1405,7 @@ if barstate.islast
 // ═════════════════════════════════════════════════════════════════════════════
 bg = #3b3b3b43
 if barstate.islast and showDash
-    var table d = table.new(getPos(dashPos), 2, 10, bgcolor = bg, frame_width = 2, frame_color = color.black, border_width = 1, border_color = color.black)
+    var table d = table.new(getPos(dashPos), 2, 14, bgcolor = bg, frame_width = 2, frame_color = color.black, border_width = 1, border_color = color.black)
     string st = pos == 1 ? 'LONG' : pos == -1 ? 'SHORT' : setDir == 1 ? 'ARMED LONG' : setDir == -1 ? 'ARMED SHORT' : orbLocked ? 'WAITING' : 'RANGE FORMING'
     color  sc = pos == 1 ? color.green : pos == -1 ? color.red : setDir != 0 ? color.orange : bg
     table.merge_cells(d, 0, 0, 1, 0)
@@ -1309,7 +1419,7 @@ if barstate.islast and showDash
     table.cell(d, 0, 4, 'Entry zone', text_color = color.white, bgcolor = bg)
     table.cell(d, 1, 4, setDir == 0 ? '—' : str.tostring(zoneLo, format.mintick) + ' - ' + str.tostring(zoneHi, format.mintick), text_color = color.white, bgcolor = bg)
     table.cell(d, 0, 5, 'Stacked level', text_color = color.white, bgcolor = bg)
-    table.cell(d, 1, 5, stacked ? 'YES' : 'no', text_color = stacked ? color.lime : color.silver, bgcolor = bg)
+    table.cell(d, 1, 5, str.tostring(stackN) + (useConflu ? ' / ' + str.tostring(minStack) + ' req' : '') + (stackN >= 2 ? '  STACKED' : ''), text_color = stacked ? color.lime : color.silver, bgcolor = bg)
     table.cell(d, 0, 6, 'Risk if taken', text_color = color.white, bgcolor = bg)
     // Says WHICH way it failed. riskOK now rejects a stop tighter than the exit buffer as
     // well as one wider than the cap, and calling that "TOO WIDE" would send you looking
@@ -1323,6 +1433,19 @@ if barstate.islast and showDash
     // Context only — the EMA pair gates nothing in the trade engine.
     table.cell(d, 0, 9, 'EMA trend', text_color = color.white, bgcolor = bg)
     table.cell(d, 1, 9, emaF > emaS ? 'UP' : emaF < emaS ? 'DOWN' : 'flat', text_color = emaF > emaS ? color.lime : emaF < emaS ? color.red : color.silver, bgcolor = bg)
+    // ── What the stop is worth, and how many you may take ──
+    table.cell(d, 0, 10, 'Risk / contract', text_color = color.white, bgcolor = bg)
+    table.cell(d, 1, 10, na(riskPerC) ? '—' : '$' + str.tostring(riskPerC, '#.##'), text_color = color.white, bgcolor = bg)
+    table.cell(d, 0, 11, 'Size (KMFA)', text_color = color.white, bgcolor = bg)
+    // Red at zero: one full stop at this size already breaches the daily cap, so the
+    // honest answer is that this setup is not takeable on this account.
+    table.cell(d, 1, 11, na(riskPerC) ? '—' : str.tostring(maxContracts) + '  of $' + str.tostring(dayCap, '#') + ' cap', text_color = na(riskPerC) ? color.white : maxContracts < 1 ? color.red : color.white, bgcolor = bg)
+    table.cell(d, 0, 12, 'HTF bias  ' + htfTF + 'm', text_color = color.white, bgcolor = bg)
+    table.cell(d, 1, 12, htfBull ? 'UP' : htfBear ? 'DOWN' : 'flat', text_color = htfBull ? color.lime : htfBear ? color.red : color.silver, bgcolor = bg)
+    // How many times each range level was defended before now. "Same level held three
+    // times — that is not a coincidence, that is structure."
+    table.cell(d, 0, 13, 'Range held  H/L', text_color = color.white, bgcolor = bg)
+    table.cell(d, 1, 13, str.tostring(orbHiTouch) + ' / ' + str.tostring(orbLoTouch) + (minTouches > 0 ? '   need ' + str.tostring(minTouches) : '') + (lyingCandle ? '   LYING CANDLE' : ''), text_color = lyingCandle ? color.orange : color.white, bgcolor = bg)
 
 // ═════════════════════════════════════════════════════════════════════════════
 // BACKTEST TABLE — everything in R, since that is how he sizes
