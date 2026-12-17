@@ -1,19 +1,22 @@
 # Discord daily forwarder
 
-Copies new posts from one private Discord channel to a friend's DMs,
-using your own account. It runs a few times each morning, sends only what
-it hasn't sent before, and then exits. Nothing stays logged in.
+Copies the daily posts from two private Discord channels to a friend's
+DMs, using your own account. It runs once a day, at a different random time
+between 9:20 and 9:30. It sends only what it hasn't sent before, then exits,
+so nothing stays logged in between runs. If a channel's post isn't up yet,
+it checks again every couple of minutes, for up to 40 minutes.
 
 > **Risk:** Discord's terms forbid automating a user account, and accounts
 > can be banned for it. This keeps the footprint small (a few API calls a
 > day), but the risk isn't zero. Your token gives full access to your
 > account: never share it or commit it.
 
-## 1. Get the three values
+## 1. Get the values
 
-- **Channel and friend IDs:** in Discord, go to Settings → Advanced and turn
-  on Developer Mode. Then right-click the channel and choose Copy Channel ID,
-  and right-click your friend and choose Copy User ID.
+- **Channel IDs:** already filled in `forwarder.env.example`. Posts are sent
+  in the order the channels are listed there.
+- **Friend's ID:** in Discord, go to Settings → Advanced and turn on Developer
+  Mode. Then right-click your friend and choose Copy User ID.
 - **Your token:** open Discord in a desktop browser, press F12, and go to the
   Network tab. Click around in Discord, open any request to `discord.com/api`,
   and copy the value of its `Authorization` request header. Changing your
@@ -30,7 +33,7 @@ mkdir -p ~/discord-forwarder ~/.config/systemd/user
 cp forward.py ~/discord-forwarder/
 cp forwarder.env.example ~/.config/discord-forwarder.env
 chmod 600 ~/.config/discord-forwarder.env
-nano ~/.config/discord-forwarder.env        # fill in the three values
+nano ~/.config/discord-forwarder.env        # add your token and friend's ID
 ```
 
 ## 3. Test it without sending anything
@@ -51,9 +54,12 @@ systemctl --user enable --now discord-forwarder.timer
 sudo loginctl enable-linger "$USER"     # keep running when you're logged out
 ```
 
-The timer runs at 9:20, 9:40, 10:00 and 10:30 (server time, with up to
-two minutes of jitter). To change the times, edit the `OnCalendar` lines.
-Check the server's timezone with `timedatectl`.
+The timer fires once a day at 9:20 plus a random 0 to 10 minutes. systemd
+picks a new random time every day. The window uses the server's timezone:
+check it with `timedatectl`, and if needed set yours, for example
+`sudo timedatectl set-timezone America/New_York`. To change the window, edit
+`OnCalendar` (the start) and `RandomizedDelaySec` (its length) in the timer.
+If the server was off at that time, the run happens when it next boots.
 
 Useful commands:
 
@@ -63,6 +69,6 @@ systemctl --user start discord-forwarder.service       # run now
 journalctl --user -u discord-forwarder -n 50           # logs
 ```
 
-The first real run forwards the last 24 hours of posts. After that it
-forwards only new ones. To start fresh, delete
-`~/.local/state/discord-forwarder/last_id`.
+The first real run forwards the last 24 hours of posts from each channel.
+After that it forwards only new ones. To start fresh, delete the files in
+`~/.local/state/discord-forwarder/`.

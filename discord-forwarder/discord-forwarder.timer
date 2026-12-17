@@ -1,14 +1,12 @@
 [Unit]
-Description=Check for the daily Discord posts each morning
+Description=Forward the daily Discord posts, once a day between 9:20 and 9:30
 
 [Timer]
-# Posts land around 9:00-9:30, so check a few times. Anything already
-# forwarded is skipped, so repeat runs send nothing twice.
+# Fires at 9:20 plus a random 0-10 minutes. systemd draws a new random
+# delay every day, so the send time changes daily (9:21, 9:27, 9:24...).
 OnCalendar=*-*-* 09:20:00
-OnCalendar=*-*-* 09:40:00
-OnCalendar=*-*-* 10:00:00
-OnCalendar=*-*-* 10:30:00
-RandomizedDelaySec=120
+RandomizedDelaySec=600
+AccuracySec=1s
 Persistent=true
 
 [Install]

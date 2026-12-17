@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
-"""Forward new posts from one Discord channel to a friend's DMs.
+"""Forward new posts from private Discord channels to a friend's DMs.
 
-Runs once and exits (meant for a systemd timer or cron). It remembers the
-last message it forwarded, so running it several times a morning never
-sends anything twice.
+Runs once a day and exits (started by a systemd timer at a random time
+between 9:20 and 9:30). It remembers the last message it forwarded from
+each channel, so nothing is ever sent twice. If a channel has no new post
+yet, it checks again every couple of minutes until one arrives or
+WAIT_MINUTES runs out.
 
 Uses YOUR account's token, because the source channel is private to you.
 Discord's terms forbid automating user accounts; this is at your own risk.
 
 Config comes from environment variables (see forwarder.env.example):
   DISCORD_TOKEN      your account token (keep it secret)
-  SOURCE_CHANNEL_ID  the private channel to read
+  SOURCE_CHANNEL_IDS the channels to read, comma-separated, in send order
   FRIEND_USER_ID     who to DM
-  STATE_FILE         optional; where the last forwarded message ID is kept
+  WAIT_MINUTES       optional (default 40); how long to wait for late posts
+  STATE_DIR          optional; where the last forwarded IDs are kept
 """
 import argparse
 import json
 import os
+import random
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -73,9 +77,9 @@ def new_messages(dc, channel_id, after_id):
     return sorted(msgs, key=lambda m: int(m["id"]))
 
 
-def message_text(m):
+def message_text(m, channel_name="the daily channel"):
     name = m["author"].get("global_name") or m["author"]["username"]
-    parts = [f"**{name}** in the daily channel:"]
+    parts = [f"**{name}** in {channel_name}:"]
     if m.get("content"):
         parts.append(m["content"])
     for e in m.get("embeds", []):  # bot posts often put everything in embeds
@@ -100,8 +104,8 @@ def chunks(text):
         text = text[cut:].lstrip("\n")
 
 
-def forward(dc, dm_id, m):
-    pieces = list(chunks(message_text(m)))
+def forward(dc, dm_id, m, channel_name):
+    pieces = list(chunks(message_text(m, channel_name)))
     for piece in pieces[:-1]:
         dc.call("POST", f"/channels/{dm_id}/messages", json={"content": piece})
 
@@ -127,45 +131,69 @@ def forward(dc, dm_id, m):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true",
-                    help="print what would be sent, send nothing, save no state")
+                    help="print what would be sent, send nothing, save no state, don't wait")
     ap.add_argument("--first-run-hours", type=float, default=24,
-                    help="with no saved state, forward posts from this many hours back")
+                    help="for a channel with no saved state, forward posts from this many hours back")
     args = ap.parse_args()
 
     token = env("DISCORD_TOKEN")
-    source = env("SOURCE_CHANNEL_ID")
+    sources = [c.strip() for c in env("SOURCE_CHANNEL_IDS").split(",") if c.strip()]
     friend = env("FRIEND_USER_ID")
-    state = Path(os.path.expanduser(env(
-        "STATE_FILE", "~/.local/state/discord-forwarder/last_id")))
+    wait = float(env("WAIT_MINUTES", "40"))
+    state_dir = Path(os.path.expanduser(env(
+        "STATE_DIR", "~/.local/state/discord-forwarder")))
 
     dc = Discord(token)
-    if state.exists():
-        after = state.read_text().strip()
-    else:
-        since = datetime.now(timezone.utc) - timedelta(hours=args.first_run_hours)
-        after = snowflake_from_time(since)
+    names = {}
+    for c in sources:
+        ch = dc.call("GET", f"/channels/{c}")
+        names[c] = f"#{ch['name']}" if ch.get("name") else "the channel"
 
-    msgs = new_messages(dc, source, after)
-    if not msgs:
-        print("Nothing new.")
-        return
+    def last_id(c):
+        f = state_dir / c
+        if f.exists():
+            return f.read_text().strip()
+        since = datetime.now(timezone.utc) - timedelta(hours=args.first_run_hours)
+        return snowflake_from_time(since)
 
     if args.dry_run:
-        for m in msgs:
-            print("-" * 40)
-            print(message_text(m))
-            for a in m.get("attachments", []):
-                print(f"[attachment] {a['filename']}")
-        print(f"(dry run: {len(msgs)} message(s) would be sent)")
+        total = 0
+        for c in sources:
+            for m in new_messages(dc, c, last_id(c)):
+                total += 1
+                print("-" * 40)
+                print(message_text(m, names[c]))
+                for a in m.get("attachments", []):
+                    print(f"[attachment] {a['filename']}")
+        print(f"(dry run: {total} message(s) would be sent)")
         return
 
-    dm = dc.call("POST", "/users/@me/channels", json={"recipient_id": friend})
-    state.parent.mkdir(parents=True, exist_ok=True)
-    for m in msgs:
-        forward(dc, dm["id"], m)
-        state.write_text(m["id"])  # saved after each, so a crash never resends
-        time.sleep(1.5)
-    print(f"Forwarded {len(msgs)} message(s).")
+    dm = None
+    state_dir.mkdir(parents=True, exist_ok=True)
+    pending = list(sources)          # channels still waiting for today's post
+    deadline = time.monotonic() + wait * 60
+    sent = 0
+    while True:
+        for c in list(pending):
+            msgs = new_messages(dc, c, last_id(c))
+            if not msgs:
+                continue
+            if dm is None:
+                dm = dc.call("POST", "/users/@me/channels", json={"recipient_id": friend})
+            for m in msgs:
+                forward(dc, dm["id"], m, names[c])
+                (state_dir / c).write_text(m["id"])  # saved after each: no resends
+                sent += 1
+                time.sleep(random.uniform(1.5, 4))
+            pending.remove(c)
+        if not pending or time.monotonic() >= deadline:
+            break
+        time.sleep(random.uniform(90, 150))
+
+    print(f"Forwarded {sent} message(s).")
+    for c in pending:
+        print(f"No new post in {names[c]} within {wait:g} minutes; "
+              "it will go out on the next run.")
 
 
 if __name__ == "__main__":
