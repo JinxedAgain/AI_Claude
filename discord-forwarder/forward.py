@@ -15,7 +15,9 @@ Discord's terms forbid automating user accounts; this is at your own risk.
 
 Config comes from environment variables (see forwarder.env.example):
   DISCORD_TOKEN      your account token (keep it secret)
-  SOURCE_CHANNEL_IDS the channels to read, comma-separated, in send order
+  SOURCE_CHANNEL_IDS the channels to read, comma-separated, in send order.
+                     Add :Label to one to head its posts with that label,
+                     e.g. 123:JDUN,456:GD/Brandon
   FRIEND_USER_ID     who to DM
   WAIT_MINUTES       optional (default 40); how long to wait for late posts
   STATE_DIR          optional; where the last forwarded IDs are kept
@@ -92,7 +94,10 @@ def new_messages(dc, channel_id, after_id):
 
 def message_text(m, channel_name="the daily channel"):
     name = m["author"].get("global_name") or m["author"]["username"]
-    parts = [f"**{name}** in {channel_name}:"]
+    if channel_name.startswith("#") or channel_name.startswith("the "):
+        parts = [f"**{name}** in {channel_name}:"]
+    else:  # a label from the config, e.g. JDUN
+        parts = [f"**{channel_name}**"]
     content = ROLE_PING.sub("", m.get("content", "")).strip()
     if content:
         parts.append(content)
@@ -153,7 +158,12 @@ def main():
     args = ap.parse_args()
 
     token = env("DISCORD_TOKEN")
-    sources = [c.strip() for c in env("SOURCE_CHANNEL_IDS").split(",") if c.strip()]
+    sources, labels = [], {}
+    for entry in env("SOURCE_CHANNEL_IDS").split(","):
+        cid, _, label = entry.strip().partition(":")
+        if cid.strip():
+            sources.append(cid.strip())
+            labels[cid.strip()] = label.strip()
     friend = env("FRIEND_USER_ID")
     wait = float(env("WAIT_MINUTES", "40"))
     state_dir = Path(os.path.expanduser(env(
@@ -164,6 +174,8 @@ def main():
     for c in sources:
         ch = dc.call("GET", f"/channels/{c}")
         names[c] = f"#{ch['name']}" if ch.get("name") else "the channel"
+        if labels[c]:
+            names[c] = labels[c]
 
     def last_id(c):
         f = state_dir / c
