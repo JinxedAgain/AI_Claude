@@ -43,7 +43,15 @@ set -a; . ~/.config/discord-forwarder.env; set +a
 python3 ~/discord-forwarder/forward.py --dry-run
 ```
 
-This prints the last 24 hours of posts it would forward.
+This prints the Zoom posts from the last 24 hours that it would forward.
+
+To really send a test to your friend now (the latest Zoom post from each
+channel, even if already sent; the daily run is unaffected):
+
+```bash
+set -a; . ~/.config/discord-forwarder.env; set +a
+python3 ~/discord-forwarder/forward.py --test
+```
 
 ## 4. Schedule it
 

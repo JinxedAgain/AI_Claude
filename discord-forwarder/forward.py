@@ -153,6 +153,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true",
                     help="print what would be sent, send nothing, save no state, don't wait")
+    ap.add_argument("--test", action="store_true",
+                    help="send the latest Zoom post from each channel now, even if already "
+                         "sent; doesn't wait and doesn't change what the daily run remembers")
     ap.add_argument("--first-run-hours", type=float, default=24,
                     help="for a channel with no saved state, forward posts from this many hours back")
     args = ap.parse_args()
@@ -196,6 +199,22 @@ def main():
                 for a in m.get("attachments", []):
                     print(f"[attachment] {a['filename']}")
         print(f"(dry run: {total} message(s) would be sent)")
+        return
+
+    if args.test:
+        dm = dc.call("POST", "/users/@me/channels", json={"recipient_id": friend})
+        sent = 0
+        for c in sources:
+            recent = dc.call("GET", f"/channels/{c}/messages", params={"limit": 50})
+            zoom = [m for m in recent if has_zoom_link(m)]
+            if not zoom:
+                print(f"No Zoom post in the last 50 messages of {names[c]}.")
+                continue
+            latest = max(zoom, key=lambda m: int(m["id"]))
+            forward(dc, dm["id"], latest, names[c])
+            sent += 1
+            time.sleep(random.uniform(1.5, 4))
+        print(f"Test: sent {sent} message(s).")
         return
 
     dm = None
