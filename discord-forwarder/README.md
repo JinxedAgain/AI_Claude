@@ -74,7 +74,7 @@ journalctl -u discord-forwarder -n 50           # logs
 
 Only posts with a zoom.us link are forwarded; the rest are skipped.
 
-The timer fires once a day at 9:20 plus a random 0 to 10 minutes. systemd
+The timer fires Monday to Friday at 9:20 plus a random 0 to 10 minutes. systemd
 picks a new random time every day. The window uses the server's timezone:
 check it with `timedatectl`, and if needed set yours, for example
 `sudo timedatectl set-timezone America/New_York`. To change the window, edit

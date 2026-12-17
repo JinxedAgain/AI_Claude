@@ -1,10 +1,10 @@
 [Unit]
-Description=Forward the daily Discord posts, once a day between 9:20 and 9:30
+Description=Forward the Discord Zoom links, weekdays between 9:20 and 9:30
 
 [Timer]
 # Fires at 9:20 plus a random 0-10 minutes. systemd draws a new random
 # delay every day, so the send time changes daily (9:21, 9:27, 9:24...).
-OnCalendar=*-*-* 09:20:00
+OnCalendar=Mon..Fri *-*-* 09:20:00
 RandomizedDelaySec=600
 AccuracySec=1s
 Persistent=true
