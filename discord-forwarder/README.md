@@ -47,12 +47,24 @@ This prints the last 24 hours of posts it would forward.
 
 ## 4. Schedule it
 
+These steps assume you're logged in as root, with the files in `/root`.
+(`systemctl --user` doesn't work for root, so these are system-wide units.)
+
 ```bash
-cp discord-forwarder.service discord-forwarder.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now discord-forwarder.timer
-sudo loginctl enable-linger "$USER"     # keep running when you're logged out
+cp discord-forwarder.service discord-forwarder.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now discord-forwarder.timer
 ```
+
+Useful commands:
+
+```bash
+systemctl list-timers discord-forwarder.timer   # next run
+systemctl start discord-forwarder.service       # run now
+journalctl -u discord-forwarder -n 50           # logs
+```
+
+Only posts with a zoom.us link are forwarded; the rest are skipped.
 
 The timer fires once a day at 9:20 plus a random 0 to 10 minutes. systemd
 picks a new random time every day. The window uses the server's timezone:

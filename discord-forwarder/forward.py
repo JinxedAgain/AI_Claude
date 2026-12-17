@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Forward new posts from private Discord channels to a friend's DMs.
+"""Forward new Zoom-link posts from private Discord channels to a friend's DMs.
+
+Only posts with a zoom.us link are sent; everything else is skipped.
 
 Runs once a day and exits (started by a systemd timer at a random time
 between 9:20 and 9:30). It remembers the last message it forwarded from
 each channel, so nothing is ever sent twice. If a channel has no new post
 yet, it checks again every couple of minutes until one arrives or
 WAIT_MINUTES runs out.
+(It waits for a post with a Zoom link, not just any post.)
 
 Uses YOUR account's token, because the source channel is private to you.
 Discord's terms forbid automating user accounts; this is at your own risk.
@@ -21,6 +24,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -31,6 +35,15 @@ import requests
 API = "https://discord.com/api/v10"
 MAX_LEN = 2000
 MAX_UPLOAD = 10 * 1024 * 1024  # non-Nitro upload limit
+ZOOM_LINK = re.compile(r"https?://([\w-]+\.)*zoom\.us/", re.I)
+ROLE_PING = re.compile(r"<@&\d+>")  # role pings show as junk in a DM
+
+
+def has_zoom_link(m):
+    text = [m.get("content", "")]
+    for e in m.get("embeds", []):
+        text += [e.get("url", ""), e.get("description", "")]
+    return any(ZOOM_LINK.search(t or "") for t in text)
 
 
 def env(name, default=None):
@@ -80,9 +93,12 @@ def new_messages(dc, channel_id, after_id):
 def message_text(m, channel_name="the daily channel"):
     name = m["author"].get("global_name") or m["author"]["username"]
     parts = [f"**{name}** in {channel_name}:"]
-    if m.get("content"):
-        parts.append(m["content"])
-    for e in m.get("embeds", []):  # bot posts often put everything in embeds
+    content = ROLE_PING.sub("", m.get("content", "")).strip()
+    if content:
+        parts.append(content)
+    for e in m.get("embeds", []):
+        if e.get("type") != "rich":  # link previews: Discord rebuilds those itself
+            continue
         for key in ("title", "description"):
             if e.get(key):
                 parts.append(e[key])
@@ -160,6 +176,8 @@ def main():
         total = 0
         for c in sources:
             for m in new_messages(dc, c, last_id(c)):
+                if not has_zoom_link(m):
+                    continue
                 total += 1
                 print("-" * 40)
                 print(message_text(m, names[c]))
@@ -175,24 +193,26 @@ def main():
     sent = 0
     while True:
         for c in list(pending):
-            msgs = new_messages(dc, c, last_id(c))
-            if not msgs:
-                continue
-            if dm is None:
-                dm = dc.call("POST", "/users/@me/channels", json={"recipient_id": friend})
-            for m in msgs:
-                forward(dc, dm["id"], m, names[c])
+            got_zoom = False
+            for m in new_messages(dc, c, last_id(c)):
+                if has_zoom_link(m):
+                    if dm is None:
+                        dm = dc.call("POST", "/users/@me/channels",
+                                     json={"recipient_id": friend})
+                    forward(dc, dm["id"], m, names[c])
+                    sent += 1
+                    got_zoom = True
+                    time.sleep(random.uniform(1.5, 4))
                 (state_dir / c).write_text(m["id"])  # saved after each: no resends
-                sent += 1
-                time.sleep(random.uniform(1.5, 4))
-            pending.remove(c)
+            if got_zoom:
+                pending.remove(c)
         if not pending or time.monotonic() >= deadline:
             break
         time.sleep(random.uniform(90, 150))
 
     print(f"Forwarded {sent} message(s).")
     for c in pending:
-        print(f"No new post in {names[c]} within {wait:g} minutes; "
+        print(f"No new Zoom link in {names[c]} within {wait:g} minutes; "
               "it will go out on the next run.")
 
 
